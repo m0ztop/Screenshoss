@@ -394,7 +394,7 @@ private struct SideShelfContentView: View {
             SideHeaderView(library: library)
                 .zIndex(10)
 
-            ScreenshotGridView(library: library, columnCount: 2, topContentPadding: 6)
+            ScreenshotGridView(library: library, topContentPadding: 6)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .foregroundStyle(.white)

@@ -14,6 +14,22 @@ enum ShelfPresentationMode: String, CaseIterable, Hashable {
         case .right: "Right Notch"
         }
     }
+
+    /// How many columns the screenshot grid shows in this layout.
+    var gridColumnCount: Int {
+        switch self {
+        case .top: 4
+        case .left, .right: 2
+        }
+    }
+}
+
+/// A step through the screenshot grid, as made with the arrow keys.
+enum SelectionMoveDirection {
+    case left
+    case right
+    case up
+    case down
 }
 
 struct TrashUndoNotice: Equatable {
@@ -45,6 +61,8 @@ final class ScreenshotLibrary: ObservableObject {
     @Published private(set) var trashUndoNotice: TrashUndoNotice?
     @Published private(set) var screenshotImportGeneration = 0
     @Published private(set) var screenshotDeleteGeneration = 0
+    /// Goes up each time the arrow keys move the selection, so the grid can scroll that card into view.
+    @Published private(set) var keyboardSelectionGeneration = 0
     @Published var presentationMode: ShelfPresentationMode {
         didSet {
             UserDefaults.standard.set(presentationMode.rawValue, forKey: Self.presentationModeDefaultsKey)
@@ -668,6 +686,69 @@ final class ScreenshotLibrary: ObservableObject {
         } catch {
             runErrorAlert(error)
         }
+    }
+
+    /// Moves the selection like the arrow keys in Finder: left and right step through the
+    /// screenshots in order, up and down jump a whole row. With `extendingSelection` (Shift held)
+    /// the selected range grows or shrinks from where it started instead.
+    /// Returns false only when there is nothing to select.
+    @discardableResult
+    func moveSelection(_ direction: SelectionMoveDirection, extendingSelection: Bool = false) -> Bool {
+        let currentItems = filteredItems
+        guard !currentItems.isEmpty else { return false }
+
+        defer { keyboardSelectionGeneration += 1 }
+
+        guard let current = selectedItem,
+              let currentIndex = currentItems.firstIndex(where: { $0.id == current.id }) else {
+            let movesForward = direction == .right || direction == .down
+            setSingleSelection(movesForward ? currentItems.first : currentItems.last)
+            return true
+        }
+
+        // At the edge of the grid there is nowhere to go: keep the selection as it is.
+        let targetIndex = Self.gridIndex(
+            movingFrom: currentIndex,
+            direction,
+            itemCount: currentItems.count,
+            columnCount: presentationMode.gridColumnCount
+        ) ?? currentIndex
+        let target = currentItems[targetIndex]
+
+        if extendingSelection {
+            selectionService.selectRange(through: target, in: currentItems)
+            publishSelection()
+        } else {
+            setSingleSelection(target)
+        }
+        return true
+    }
+
+    /// Where one arrow-key step lands in a grid laid out left to right, top to bottom.
+    /// Returns nil when the step would leave the grid.
+    nonisolated static func gridIndex(
+        movingFrom index: Int,
+        _ direction: SelectionMoveDirection,
+        itemCount: Int,
+        columnCount: Int
+    ) -> Int? {
+        let columns = max(1, columnCount)
+        let target: Int
+        switch direction {
+        case .left:
+            target = index - 1
+        case .right:
+            target = index + 1
+        case .up:
+            target = index - columns
+        case .down:
+            // The last row can be shorter. If nothing sits straight below, land on the
+            // last screenshot instead, as Finder does.
+            let lastRow = (itemCount - 1) / columns
+            guard index / columns < lastRow else { return nil }
+            target = min(index + columns, itemCount - 1)
+        }
+        return (0..<itemCount).contains(target) ? target : nil
     }
 
     private func setSingleSelection(_ item: ScreenshotItem?) {

@@ -4,8 +4,10 @@ import UniformTypeIdentifiers
 
 struct ScreenshotGridView: View {
     @ObservedObject var library: ScreenshotLibrary
-    var columnCount = 4
     var topContentPadding: CGFloat = 0
+
+    /// Comes from the layout so the arrow keys and the grid agree on what a row is.
+    private var columnCount: Int { library.presentationMode.gridColumnCount }
 
     private let cardSpacing: CGFloat = 10
     private let innerHorizontalPadding: CGFloat = 4
@@ -22,55 +24,62 @@ struct ScreenshotGridView: View {
                 let columnWidth = max(100, (availableWidth - cardSpacing * CGFloat(columnCount - 1)) / CGFloat(columnCount))
                 let columns: [GridItem] = Array(repeating: GridItem(.fixed(columnWidth), spacing: cardSpacing), count: columnCount)
 
-                ScrollView(.vertical, showsIndicators: false) {
-                    LazyVGrid(columns: columns, spacing: cardSpacing) {
-                        ForEach(library.filteredItems) { item in
-                            let selectItem: (NSEvent.ModifierFlags) -> Void = { modifiers in
-                                library.select(
-                                    item,
-                                    extendingSelection: modifiers.contains(.shift),
-                                    togglingSelection: modifiers.contains(.command)
-                                )
-                            }
-                            let actsOnSelection = library.shouldActOnSelection(for: item)
+                ScrollViewReader { scrollProxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVGrid(columns: columns, spacing: cardSpacing) {
+                            ForEach(library.filteredItems) { item in
+                                let selectItem: (NSEvent.ModifierFlags) -> Void = { modifiers in
+                                    library.select(
+                                        item,
+                                        extendingSelection: modifiers.contains(.shift),
+                                        togglingSelection: modifiers.contains(.command)
+                                    )
+                                }
+                                let actsOnSelection = library.shouldActOnSelection(for: item)
 
-                            ScreenshotCardView(
-                                item: item,
-                                isSelected: library.isSelected(item),
-                                onDelete: { library.deleteSelection(fallback: item) },
-                                onToggleFavorite: { library.toggleFavorite(item) },
-                                onSelect: selectItem,
-                                onOpen: { library.open(item) },
-                                dragURLs: { library.dragURLs(startingFrom: item) },
-                                onDragMovedOutside: {
-                                    library.isExpanded = false
-                                },
-                                onDragEnded: { endedInsidePanel in
-                                    library.finishDragging(shouldCollapse: !endedInsidePanel)
-                                }
-                            )
-                            .frame(width: columnWidth)
-                            .contextMenu {
-                                Button(actsOnSelection ? "Copy Selected Images" : "Copy Image") {
-                                    if actsOnSelection {
-                                        library.copySelection()
-                                    } else {
-                                        library.copy(item)
+                                ScreenshotCardView(
+                                    item: item,
+                                    isSelected: library.isSelected(item),
+                                    onDelete: { library.deleteSelection(fallback: item) },
+                                    onToggleFavorite: { library.toggleFavorite(item) },
+                                    onSelect: selectItem,
+                                    onOpen: { library.open(item) },
+                                    dragURLs: { library.dragURLs(startingFrom: item) },
+                                    onDragMovedOutside: {
+                                        library.isExpanded = false
+                                    },
+                                    onDragEnded: { endedInsidePanel in
+                                        library.finishDragging(shouldCollapse: !endedInsidePanel)
                                     }
-                                }
-                                Button("Open") { library.open(item) }
-                                Button("Reveal in Finder") { library.reveal(item) }
-                                Divider()
-                                Button("Rename...") { library.rename(item) }
-                                Divider()
-                                Button(actsOnSelection ? "Move Selected to Trash" : "Move to Trash", role: .destructive) {
-                                    library.deleteSelection(fallback: item)
+                                )
+                                .frame(width: columnWidth)
+                                .contextMenu {
+                                    Button(actsOnSelection ? "Copy Selected Images" : "Copy Image") {
+                                        if actsOnSelection {
+                                            library.copySelection()
+                                        } else {
+                                            library.copy(item)
+                                        }
+                                    }
+                                    Button("Open") { library.open(item) }
+                                    Button("Reveal in Finder") { library.reveal(item) }
+                                    Divider()
+                                    Button("Rename...") { library.rename(item) }
+                                    Divider()
+                                    Button(actsOnSelection ? "Move Selected to Trash" : "Move to Trash", role: .destructive) {
+                                        library.deleteSelection(fallback: item)
+                                    }
                                 }
                             }
                         }
+                        .padding(.horizontal, innerHorizontalPadding)
+                        .padding(.top, topContentPadding)
                     }
-                    .padding(.horizontal, innerHorizontalPadding)
-                    .padding(.top, topContentPadding)
+                    .onChange(of: library.keyboardSelectionGeneration) { _ in
+                        // Keep the card chosen with the arrow keys on screen.
+                        guard let id = library.selectedItem?.id else { return }
+                        scrollProxy.scrollTo(id)
+                    }
                 }
             }
         }

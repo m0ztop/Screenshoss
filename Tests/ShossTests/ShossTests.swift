@@ -23,6 +23,21 @@ final class LooksLikeMacScreenshotTests: XCTestCase {
         XCTAssertTrue(ScreenshotItem.looksLikeMacScreenshot(url))
     }
 
+    func testAcceptsIScreenShoterName() {
+        let url = URL(fileURLWithPath: "/tmp/iScreen Shoter - Slack - 261204181133.jpg")
+        XCTAssertTrue(ScreenshotItem.looksLikeMacScreenshot(url))
+    }
+
+    func testAcceptsIScreenShooterName() {
+        let url = URL(fileURLWithPath: "/tmp/iScreen Shooter - Dia - 261204180733.png")
+        XCTAssertTrue(ScreenshotItem.looksLikeMacScreenshot(url))
+    }
+
+    func testRejectsIScreenShoterNonImage() {
+        let url = URL(fileURLWithPath: "/tmp/iScreen Shoter - Dia - 261204180733.mov")
+        XCTAssertFalse(ScreenshotItem.looksLikeMacScreenshot(url))
+    }
+
     func testRejectsOrdinaryImageName() {
         let url = URL(fileURLWithPath: "/tmp/IMG_1234.png")
         XCTAssertFalse(ScreenshotItem.looksLikeMacScreenshot(url))

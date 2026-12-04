@@ -110,11 +110,19 @@ extension ScreenshotItem {
         }
 
         let lowercasedName = url.deletingPathExtension().lastPathComponent.lowercased()
-        return lowercasedName.hasPrefix("screenshot ")
-            || lowercasedName.hasPrefix("screen shot ")
-            || lowercasedName.hasPrefix("screenshot-")
-            || lowercasedName.hasPrefix("screen shot-")
+        return screenshotNamePrefixes.contains { lowercasedName.hasPrefix($0) }
     }
+
+    private static let screenshotNamePrefixes = [
+        // macOS built-in screenshots
+        "screenshot ",
+        "screen shot ",
+        "screenshot-",
+        "screen shot-",
+        // iScreen Shoter app, e.g. "iScreen Shoter - Slack - 261204181133.jpg"
+        "iscreen shoter ",
+        "iscreen shooter ",
+    ]
 
     private static let supportedImageExtensions = ["png", "jpg", "jpeg", "heic", "tiff"]
 }

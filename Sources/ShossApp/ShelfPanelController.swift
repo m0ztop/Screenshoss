@@ -3,6 +3,28 @@ import Combine
 import SwiftUI
 import QuickLookUI
 
+/// A plain or Shift-held arrow key press. Arrows with Command, Control or Option are left to the system.
+private struct ArrowKeyMove {
+    let direction: SelectionMoveDirection
+    let extendsSelection: Bool
+
+    init?(event: NSEvent) {
+        guard event.type == .keyDown else { return nil }
+        // Arrow keys always carry the function and numeric-pad flags, so look only at the real modifiers.
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        guard modifiers.isSubset(of: .shift) else { return nil }
+
+        switch event.keyCode {
+        case 123: direction = .left
+        case 124: direction = .right
+        case 125: direction = .down
+        case 126: direction = .up
+        default: return nil
+        }
+        extendsSelection = modifiers.contains(.shift)
+    }
+}
+
 private final class QuickLookSource: NSObject, QLPreviewPanelDataSource {
     var url: URL?
 
@@ -22,9 +44,10 @@ private final class QuickLookSource: NSObject, QLPreviewPanelDataSource {
 
 private final class ShelfPanel: NSPanel {
     var quickLookAction: (() -> Void)?
+    var closeQuickLookAction: (() -> Bool)?
     var copySelectionAction: (() -> Bool)?
     var deleteSelectionAction: (() -> Bool)?
-    var moveSelectionAction: ((Int) -> Bool)?
+    var moveSelectionAction: ((SelectionMoveDirection, Bool) -> Bool)?
 
     override var canBecomeKey: Bool { true }
 
@@ -61,13 +84,14 @@ private final class ShelfPanel: NSPanel {
             return
         }
 
-        switch event.keyCode {
-        case 123, 126: // Left or Up arrow
-            if moveSelectionAction?(-1) == true { return }
-        case 124, 125: // Right or Down arrow
-            if moveSelectionAction?(1) == true { return }
-        default:
-            break
+        // Escape closes the preview, since Quick Look itself never gets the keyboard.
+        if event.keyCode == 53, closeQuickLookAction?() == true {
+            return
+        }
+
+        if let move = ArrowKeyMove(event: event),
+           moveSelectionAction?(move.direction, move.extendsSelection) == true {
+            return
         }
         super.keyDown(with: event)
     }
@@ -295,6 +319,10 @@ final class ShelfPanelController: NSObject {
             self?.toggleQuickLook()
         }
 
+        panel.closeQuickLookAction = { [weak self] in
+            self?.closeQuickLook() ?? false
+        }
+
         panel.copySelectionAction = { [weak self] in
             self?.library.copySelection() ?? false
         }
@@ -303,8 +331,8 @@ final class ShelfPanelController: NSObject {
             self?.library.deleteSelection() ?? false
         }
 
-        panel.moveSelectionAction = { [weak self] offset in
-            self?.library.moveSelection(by: offset) ?? false
+        panel.moveSelectionAction = { [weak self] direction, extending in
+            self?.library.moveSelection(direction, extendingSelection: extending) ?? false
         }
 
         selectedItemCancellable = library.$selectedItem
@@ -409,12 +437,26 @@ final class ShelfPanelController: NSObject {
             ql.orderOut(nil)
         } else {
             guard let url = library.selectedItem?.url else { return }
-            let source = QuickLookSource(url: url)
-            quickLookSource = source
+            let source = makeQuickLookSource(url: url)
             ql.dataSource = source
             ql.reloadData()
-            ql.makeKeyAndOrderFront(nil)
+            // Show Quick Look without handing it the keyboard. The shelf is a non-activating
+            // panel, so Screenshoss stays in the background; a normal window made key here gets
+            // no key presses at all (they go to whichever app is in front). Keeping the shelf key
+            // lets Space, Escape and the arrow keys keep working while the preview is open.
+            ql.orderFront(nil)
+            // The shelf sits at status-bar level, so a normal Quick Look window would open
+            // behind it. Set this after showing, in case Quick Look picks its own level.
+            ql.level = NSWindow.Level(rawValue: panel.level.rawValue + 1)
+            panel.makeKey()
         }
+    }
+
+    private func makeQuickLookSource(url: URL) -> QuickLookSource {
+        let source = quickLookSource ?? QuickLookSource(url: url)
+        source.url = url
+        quickLookSource = source
+        return source
     }
 
     private func updateQuickLookSelection(_ item: ScreenshotItem?) {
@@ -424,18 +466,18 @@ final class ShelfPanelController: NSObject {
             return
         }
 
-        let source = quickLookSource ?? QuickLookSource(url: url)
-        source.url = url
-        quickLookSource = source
+        let source = makeQuickLookSource(url: url)
         ql.dataSource = source
         ql.currentPreviewItemIndex = 0
         ql.reloadData()
         ql.refreshCurrentPreviewItem()
     }
 
-    private func closeQuickLook() {
-        guard let ql = QLPreviewPanel.shared(), ql.isVisible else { return }
+    @discardableResult
+    private func closeQuickLook() -> Bool {
+        guard let ql = QLPreviewPanel.shared(), ql.isVisible else { return false }
         ql.orderOut(nil)
+        return true
     }
 
     private func setExpanded(_ isExpanded: Bool, animated: Bool = true) {

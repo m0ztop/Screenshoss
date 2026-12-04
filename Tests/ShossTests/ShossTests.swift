@@ -106,6 +106,45 @@ final class LooksLikeMacScreenshotTests: XCTestCase {
     }
 }
 
+final class GridArrowKeyTests: XCTestCase {
+    // A 4-column grid with 10 screenshots:
+    //  0 1 2 3
+    //  4 5 6 7
+    //  8 9
+    private func step(_ index: Int, _ direction: SelectionMoveDirection, count: Int = 10, columns: Int = 4) -> Int? {
+        ScreenshotLibrary.gridIndex(movingFrom: index, direction, itemCount: count, columnCount: columns)
+    }
+
+    func testLeftAndRightStepThroughItemsAndWrapAcrossRows() {
+        XCTAssertEqual(step(1, .right), 2)
+        XCTAssertEqual(step(3, .right), 4)
+        XCTAssertEqual(step(4, .left), 3)
+        XCTAssertNil(step(0, .left))
+        XCTAssertNil(step(9, .right))
+    }
+
+    func testUpAndDownJumpAWholeRow() {
+        XCTAssertEqual(step(1, .down), 5)
+        XCTAssertEqual(step(5, .down), 9)
+        XCTAssertEqual(step(6, .up), 2)
+        XCTAssertNil(step(2, .up))
+    }
+
+    func testDownIntoAShortLastRowLandsOnTheLastItem() {
+        XCTAssertEqual(step(7, .down), 9)
+        XCTAssertEqual(step(6, .down), 9)
+        XCTAssertNil(step(9, .down))
+        XCTAssertNil(step(8, .down))
+    }
+
+    func testSideLayoutsUseTwoColumns() {
+        XCTAssertEqual(ShelfPresentationMode.top.gridColumnCount, 4)
+        XCTAssertEqual(ShelfPresentationMode.left.gridColumnCount, 2)
+        XCTAssertEqual(ShelfPresentationMode.right.gridColumnCount, 2)
+        XCTAssertEqual(step(1, .down, columns: 2), 3)
+    }
+}
+
 final class ShelfScreenGeometryTests: XCTestCase {
     func testTopTriggerIncludesPhysicalScreenEdge() {
         let screen = CGRect(x: 0, y: 0, width: 2_560, height: 1_440)

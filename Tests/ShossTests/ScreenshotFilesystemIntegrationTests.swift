@@ -222,6 +222,50 @@ final class ScreenshotFilesystemIntegrationTests: XCTestCase {
         XCTAssertEqual(library.screenshotImportGeneration, 1)
     }
 
+    @MainActor
+    func testArrowKeysMoveAndExtendSelectionThroughTheGrid() async throws {
+        for index in 0..<7 {
+            try Self.writeTestPNG(to: storageURL.appendingPathComponent("shot-\(index).png"))
+        }
+        let library = ScreenshotLibrary(
+            desktopURL: desktopURL,
+            storageURL: storageURL,
+            favoritesURL: temporaryURL.appendingPathComponent("favorites.json")
+        )
+        await library.refreshAndWaitForTesting()
+
+        let items = library.filteredItems
+        XCTAssertEqual(items.count, 7)
+        let columns = library.presentationMode.gridColumnCount
+        library.select(items[0])
+
+        XCTAssertTrue(library.moveSelection(.right))
+        XCTAssertEqual(library.selectedItem, items[1])
+        XCTAssertEqual(library.selectedItemIDs, [items[1].id])
+
+        XCTAssertTrue(library.moveSelection(.down))
+        XCTAssertEqual(library.selectedItem, items[min(1 + columns, items.count - 1)])
+
+        library.select(items[0])
+        XCTAssertTrue(library.moveSelection(.up))
+        XCTAssertEqual(library.selectedItem, items[0], "Up from the top row stays put")
+        XCTAssertTrue(library.moveSelection(.left))
+        XCTAssertEqual(library.selectedItem, items[0], "Left from the first screenshot stays put")
+
+        let generationBeforeExtending = library.keyboardSelectionGeneration
+        XCTAssertTrue(library.moveSelection(.right, extendingSelection: true))
+        XCTAssertTrue(library.moveSelection(.right, extendingSelection: true))
+        XCTAssertEqual(library.selectedItem, items[2])
+        XCTAssertEqual(library.selectedItemIDs, Set(items[0...2].map(\.id)))
+        XCTAssertEqual(library.keyboardSelectionGeneration, generationBeforeExtending + 2)
+
+        XCTAssertTrue(library.moveSelection(.left, extendingSelection: true))
+        XCTAssertEqual(library.selectedItemIDs, Set(items[0...1].map(\.id)), "Shift+left shrinks the range")
+
+        XCTAssertTrue(library.moveSelection(.right))
+        XCTAssertEqual(library.selectedItemIDs, [items[2].id], "A plain arrow collapses back to one screenshot")
+    }
+
     private static func writeTestPNG(to url: URL) throws {
         let data = Data(base64Encoded: Self.onePixelPNG)!
         try data.write(to: url, options: [.atomic])
